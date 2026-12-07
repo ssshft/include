@@ -435,7 +435,7 @@ namespace crypto{
     }
 
     // strategy_ref: 11223455_125345
-    bool parse_strategy_ref(const char* ref, std::size_t cap, int64_t& algoId, int64_t& pairId) {
+    inline bool parse_strategy_ref(const char* ref, std::size_t cap, int64_t& algoId, int64_t& pairId) {
         std::size_t n = 0;
         while (n < cap && ref[n] != '\0') {
             ++n;
