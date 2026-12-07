@@ -434,6 +434,37 @@ namespace crypto{
         return split(s, delims, elems);
     }
 
+    // strategy_ref: 11223455_125345
+    bool parse_strategy_ref(const char* ref, std::size_t cap, int64_t& algoId, int64_t& pairId) {
+        std::size_t n = 0;
+        while (n < cap && ref[n] != '\0') {
+            ++n;
+        }
+        const char* p = ref;
+        const char* const end = ref + n;
+
+        while (p < end && *p == '_') {
+            ++p;
+        }
+
+        const auto first = std::from_chars(p, end, algoId);
+        if (first.ec != std::errc()) {
+            return false;
+        }
+        p = first.ptr;
+
+        // 只有一段（"123"）或第一段后面不是分隔符 ⇒ 与旧实现 v.size() < 2 同义。
+        if (p >= end || *p != '_') {
+            return false;
+        }
+        while (p < end && *p == '_') {
+            ++p;
+        }
+
+        const auto second = std::from_chars(p, end, pairId);
+        return second.ec == std::errc();
+    }
+
     inline std::string get_random_str(int length) {
         char tmp;							// tmp: 暂存一个随机数
         std::string buffer;						// buffer: 保存返回值
