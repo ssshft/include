@@ -725,6 +725,18 @@ private:
     }
 
     void on_tcp_connected() {
+        // 关 Nagle（TCP_NODELAY）。
+        //   为什么在这里：socket 是这次 connect 新建的，选项不会从上一轮继承；
+        //     放在 TCP 连上、TLS 之前 = 每条重连都设到，且早于 TLS 握手的多次小往返。
+        //   为什么需要：本客户端的出向都是小帧（订阅报文、pong、平仓请求）。
+        //     前一个包没被 ACK 时 Nagle 会把小包压住等 ACK，和对方 delayed ACK 撞上
+        //     能白等几十 ms —— 对"平仓请求"这种包就是实打实的滑点。
+        //   失败不致命：error_code 重载，不抛异常、不打日志（本头文件不依赖日志库）。
+        {
+            beast::error_code ndEc;
+            beast::get_lowest_layer(*stream_).socket().set_option(tcp::no_delay(true), ndEc);
+        }
+
         beast::get_lowest_layer(*stream_).expires_after(std::chrono::seconds(cfg_.handshake_timeout_sec));
         auto current = stream_;
         stream_->next_layer().async_handshake(ssl::stream_base::client, [self = shared_from_this(), current](beast::error_code ec) {

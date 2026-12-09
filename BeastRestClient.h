@@ -474,6 +474,19 @@ namespace net {
                             const std::string& host, bool use_tls) {
                 try {
                     asio::connect(beast::get_lowest_layer(*stream).socket(), eps);
+
+                    // 关 Nagle（TCP_NODELAY）—— 启动期这条同步建连路径也必须设。
+                    //   为什么不能只设在 start_reconnect 里：本函数是构造期
+                    //     parallel_establish_all() 走的路径，首批连接通常一直活到
+                    //     进程退出（idle_close_after_ms 默认不开），漏了这里等于
+                    //     生产上绝大多数时间 Nagle 还是开着的。
+                    //   用 error_code 重载：本函数外层有 catch，抛异常会被当成
+                    //     "建连失败"把连接标 dead，而这只是个性能选项，设不上不该影响可用性。
+                    {
+                        beast::error_code ndEc;
+                        beast::get_lowest_layer(*stream).socket().set_option(tcp::no_delay(true), ndEc);
+                    }
+
                     if (use_tls) {
                         if (!SSL_set_tlsext_host_name(stream->native_handle(), host.c_str()))
                             return false;
@@ -853,6 +866,20 @@ namespace net {
                 resolved_eps_,
                 [this, conn, idx](beast::error_code ec, const tcp::endpoint&) {
                     if (ec) { fail_reconnect(conn); return; }
+
+                    // 关 Nagle（TCP_NODELAY）。
+                    //   为什么必须在这里：socket 是这次 async_connect 新建的，选项不会从上一轮连接继承；
+                    //     放在 connect 回调里 = 每条重连上来的连接都设到，且早于第一次请求。
+                    //   为什么在 TLS 握手之前：TLS 握手本身是多次小往返，早一步关掉更划算。
+                    //   报单/撤单都是几百字节的小 JSON，前一个包没被 ACK 时 Nagle 会把下一个包
+                    //     压住等 ACK，和对方的 delayed ACK 撞上能白等几十 ms。
+                    //   失败不致命：用 error_code 重载而不是抛异常，也不打日志（本头文件不依赖日志库）；
+                    //     真设不上说明不是常规 TCP 传输，连接本身仍然可用。
+                    {
+                        beast::error_code ndEc;
+                        beast::get_lowest_layer(*conn->stream).socket().set_option(tcp::no_delay(true), ndEc);
+                    }
+
                     if (!cfg_.use_tls) { mark_reconnected(conn, idx); return; }
 
                     // SNI (字符串非空 + SSL 句柄刚 new, 不会失败)
